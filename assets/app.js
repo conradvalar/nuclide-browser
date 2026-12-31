@@ -270,7 +270,8 @@
     return out.join('');
   }
 
-  // Daughter chart: small Z/N grid, parent in the centre, +N to the right, +Z up
+  // Daughter chart: small Z/N grid, +N to the right, +Z up. Default span is N-2..N+1 and Z-2..Z+1;
+  // it grows only when a decay needs more (2β⁻ reaches Z+2, 2EC/2β⁺ reach N+2).
   function daughterSVG(o, det) {
     const modes = modesOf(o, det);
     const onGrid = [], offGrid = [];
@@ -279,13 +280,16 @@
       if (mi.sf || mi.unknown || Math.abs(mi.dz) > 4 || Math.abs(mi.dn) > 4) offGrid.push({ md, mi });
       else onGrid.push({ md, mi });
     }
-    let hn = 2, hz = 2;
-    for (const { mi } of onGrid) { hn = Math.max(hn, Math.abs(mi.dn)); hz = Math.max(hz, Math.abs(mi.dz)); }
-    const c = 64, ml = 50, mb = 36, mt = 22, mr = 8;
-    const cols = 2 * hn + 1, rows = 2 * hz + 1;
+    let nLo = -2, nHi = 1, zLo = -2, zHi = 1;
+    for (const { mi } of onGrid) {
+      nLo = Math.min(nLo, mi.dn); nHi = Math.max(nHi, mi.dn);
+      zLo = Math.min(zLo, mi.dz); zHi = Math.max(zHi, mi.dz);
+    }
+    const c = 64, ml = 50, mb = 36, mt = 22, mr = 30;
+    const cols = nHi - nLo + 1, rows = zHi - zLo + 1;
     const gridB = mt + rows * c;
     const W = ml + cols * c + mr, H = gridB + mb + offGrid.length * 24;
-    const gx = dn => ml + (dn + hn) * c, gy = dz => mt + (hz - dz) * c;
+    const gx = dn => ml + (dn - nLo) * c, gy = dz => mt + (zHi - dz) * c;
     const out = [`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Decay daughters of ${esc(name(o))}">
       <defs>
         <filter id="dglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -293,13 +297,13 @@
       </defs>`];
     // empty grid cells
     out.push('<g fill="none" stroke="#2c2742" stroke-width="1">');
-    for (let dz = -hz; dz <= hz; dz++) for (let dn = -hn; dn <= hn; dn++) {
+    for (let dz = zLo; dz <= zHi; dz++) for (let dn = nLo; dn <= nHi; dn++) {
       out.push(`<rect x="${gx(dn) + 5}" y="${gy(dz) + 5}" width="${c - 10}" height="${c - 10}" rx="7"/>`);
     }
     const off = d => (d === 0 ? '' : d > 0 ? `+${d}` : `−${-d}`);
     out.push('</g><g font-size="12" fill="#6f6990" text-anchor="middle">');
-    for (let dn = -hn; dn <= hn; dn++) out.push(`<text x="${gx(dn) + c / 2}" y="${gridB + 16}" ${dn === 0 ? 'fill="#14f1d9"' : ''}>N${off(dn)}</text>`);
-    for (let dz = -hz; dz <= hz; dz++) out.push(`<text x="${ml - 24}" y="${gy(dz) + c / 2 + 4}" ${dz === 0 ? 'fill="#b44dff"' : ''}>Z${off(dz)}</text>`);
+    for (let dn = nLo; dn <= nHi; dn++) out.push(`<text x="${gx(dn) + c / 2}" y="${gridB + 16}" ${dn === 0 ? 'fill="#14f1d9"' : ''}>N${off(dn)}</text>`);
+    for (let dz = zLo; dz <= zHi; dz++) out.push(`<text x="${ml - 24}" y="${gy(dz) + c / 2 + 4}" ${dz === 0 ? 'fill="#b44dff"' : ''}>Z${off(dz)}</text>`);
     out.push(`</g><text x="${ml + cols * c}" y="${gridB + 32}" font-size="12" fill="#14f1d9" text-anchor="end">N →</text>
       <text x="${ml - 34}" y="${mt - 8}" font-size="12" fill="#b44dff">Z ↑</text>`);
 
