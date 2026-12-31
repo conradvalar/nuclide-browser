@@ -36,7 +36,10 @@
     BY_ZA.set(o.z + '-' + o.a, o);
     BY_SYM.set(o.s.toLowerCase() + '-' + o.a, o);
   }
-  const STABLE = [...NUC.values()].filter(o => o.st);
+  // N-Z chart counts as "stable" anything found in nature: truly stable nuclides plus radioactive ones with a
+  // natural abundance (double-beta emitters, K-40, Rb-87, Bi-209, Th-232, U-235, U-238, chain members U-234 ...)
+  const STABLE = [...NUC.values()].filter(o => o.st || o.ab != null);
+  const NAT_N = Math.max(...STABLE.map(o => o.n)), NAT_Z = Math.max(...STABLE.map(o => o.z));
   const POOL = D.pool.filter(k => NUC.has(k));
 
   // decay mode -> daughter offset (dz, dn) and label (HTML)
@@ -207,8 +210,8 @@
   // N vs Z chart: transparent, two axes, floating squares for stable nuclides
   function chartSVG(o, partner) {
     const s = 6, ml = 48, mb = 44, mt = 26, mr = 22;
-    const nMax = Math.max(132, o.n + 8, partner ? partner.n + 8 : 0);
-    const zMax = Math.max(88, o.z + 8, partner ? partner.z + 8 : 0);
+    const nMax = Math.max(NAT_N + 6, o.n + 8, partner ? partner.n + 8 : 0);
+    const zMax = Math.max(NAT_Z + 6, o.z + 8, partner ? partner.z + 8 : 0);
     const W = ml + nMax * s + mr, H = mt + zMax * s + mb;
     const X = n => ml + n * s, Y = z => H - mb - z * s;
     const out = [];
@@ -237,7 +240,7 @@
     for (const t of STABLE) {
       const same = t.z === o.z;
       out.push(`<rect data-key="${t.key}" x="${X(t.n) + pad}" y="${Y(t.z + 1) + pad}" width="${q}" height="${q}" rx="1.2"
-        fill="${same ? '#14f1d9' : '#b44dff'}" fill-opacity="${same ? 0.95 : 0.7}"><title>${esc(name(t))} · stable${t.ab != null ? ` · ${plain(fmtPct(t.ab))}` : ''}</title></rect>`);
+        fill="${same ? '#14f1d9' : '#b44dff'}" fill-opacity="${same ? 0.95 : 0.7}"><title>${esc(name(t))} · ${t.st ? 'stable' : `naturally occurring, t½ ${plain(fmtHL(t))}`}${t.ab != null ? ` · ${plain(fmtPct(t.ab))}` : ''}</title></rect>`);
     }
     out.push('</g>');
     // fission partner
@@ -259,8 +262,8 @@
       <text x="${cx + dx * 30}" y="${cy - 30}" text-anchor="${left ? 'end' : 'start'}" font-size="22" font-weight="800" fill="#fff" font-family="var(--sans)"
         style="paint-order:stroke" stroke="#05040a" stroke-width="5">${svg(label(o))}</text>`);
     out.push('</svg>');
-    out.push(`<div class="chart-legend"><span><i style="background:#b44dff;box-shadow:0 0 6px #b44dff"></i>stable nuclides (${STABLE.length})</span>
-      <span><i style="background:#14f1d9;box-shadow:0 0 6px #14f1d9"></i>stable isotopes of ${esc(ELEMENTS[o.z] || o.s)}</span>
+    out.push(`<div class="chart-legend"><span><i style="background:#b44dff;box-shadow:0 0 6px #b44dff"></i>stable &amp; naturally occurring (${STABLE.length})</span>
+      <span><i style="background:#14f1d9;box-shadow:0 0 6px #14f1d9"></i>natural isotopes of ${esc(ELEMENTS[o.z] || o.s)}</span>
       <span><i style="background:#ff8c1a;box-shadow:0 0 6px #ff8c1a"></i>${esc(name(o))}</span>
       ${partner ? '<span><i style="border:1.5px solid #14f1d9"></i>fission partner</span>' : ''}
       <span style="color:#6f6990">ticks at magic numbers</span></div>`);
@@ -426,7 +429,7 @@
     const partner = hasFP ? fi.best.p : null;
     const cards = [];
     cards.push(card('', 3, 'Nuclide', tileHTML(o)));
-    cards.push(card('clear', 6, 'N vs Z · stable nuclides', chartSVG(o, partner)));
+    cards.push(card('clear', 6, 'N vs Z · stable &amp; natural nuclides', chartSVG(o, partner)));
     cards.push(card('', 3, 'Properties', propsHTML(o, fi)));
     if (!o.st) {
       cards.push(card('daughters', 4, 'Decay daughters', daughterSVG(o, det)));
