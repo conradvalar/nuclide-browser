@@ -40,7 +40,8 @@
   // natural abundance (double-beta emitters, K-40, Rb-87, Bi-209, Th-232, U-235, U-238, chain members U-234 ...)
   const isNat = o => !!(o.st || o.ab != null);
   const STABLE = [...NUC.values()].filter(isNat);
-  const NAT_N = Math.max(...STABLE.map(o => o.n)), NAT_Z = Math.max(...STABLE.map(o => o.z));
+  // fixed N-Z chart extent: every known nuclide (up to Og-294) fits, so the scale never changes between nuclides
+  const ALL_N = Math.max(...[...NUC.values()].map(o => o.n)), ALL_Z = Math.max(...[...NUC.values()].map(o => o.z));
   const POOL = D.pool.filter(k => NUC.has(k));
 
   // decay mode -> daughter offset (dz, dn) and label (HTML)
@@ -208,11 +209,35 @@
     return `<dl class="props">${rows.join('')}</dl>`;
   }
 
+  // Decay chain of a natural radionuclide, followed through every branch of at least 0.01 % until truly stable nuclides.
+  // Spontaneous fission and cluster emission are left out. Returns nodes (excluding the start) and edges.
+  let CHAIN = null;   // chain of the nuclide on screen, or null
+  // chain arrow colour: alpha purple, beta / EC (and beta-delayed modes) teal
+  const chainCol = m => (m === 'A' ? '#b44dff' : '#14f1d9');
+  function decayChain(o) {
+    const nodes = new Map(), edges = [], ends = new Map(), queue = [o], seen = new Set([o.key]);
+    while (queue.length && seen.size < 300) {
+      const p = queue.shift();
+      if (p.st) { ends.set(p.key, p); continue; }
+      const modes = modesOf(p, D.detail[p.key]);
+      for (const md of modes) {
+        const mi = MODES[md.m];
+        if (!mi || mi.sf || Math.abs(mi.dz) > 4 || Math.abs(mi.dn) > 4 || (mi.dz === 0 && mi.dn === 0)) continue;
+        if (md.br != null && md.br < 0.01 && modes.length > 1) continue;
+        const d = NUC.get(`${p.z + mi.dz}-${p.n + mi.dn}`);
+        if (!d) continue;
+        edges.push([p, d, md.m]);
+        nodes.set(d.key, d);
+        if (!seen.has(d.key)) { seen.add(d.key); queue.push(d); }
+      }
+    }
+    return { nodes, edges, ends: [...ends.values()].sort((a, b) => a.z - b.z || a.n - b.n) };
+  }
+
   // N vs Z chart: transparent, two axes, floating squares for stable nuclides
   function chartSVG(o, partner) {
-    const s = 6, ml = 48, mb = 44, mt = 26, mr = 22;
-    const nMax = Math.max(NAT_N + 6, o.n + 8, partner ? partner.n + 8 : 0);
-    const zMax = Math.max(NAT_Z + 6, o.z + 8, partner ? partner.z + 8 : 0);
+    const s = 6, ml = 70, mb = 66, mt = 50, mr = 26;
+    const nMax = ALL_N + 4, zMax = ALL_Z + 4;
     const W = ml + nMax * s + mr, H = mt + zMax * s + mb;
     const X = n => ml + n * s, Y = z => H - mb - z * s;
     const out = [];
@@ -220,56 +245,74 @@
       <defs>
         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
         <filter id="glow2" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        <marker id="ax" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8f89ad"/></marker>
+        <marker id="ax" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a39dc2"/></marker>
       </defs>`);
     // two simple axes
-    out.push(`<g stroke="#8f89ad" stroke-width="1.4" fill="none">
-      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(nMax) + 8}" y2="${Y(0)}" marker-end="url(#ax)"/>
-      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(zMax) - 8}" marker-end="url(#ax)"/></g>`);
+    out.push(`<g stroke="#a39dc2" stroke-width="3.8" fill="none">
+      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(nMax) + 10}" y2="${Y(0)}" marker-end="url(#ax)"/>
+      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(zMax) - 10}" marker-end="url(#ax)"/></g>`);
     // magic-number ticks
-    out.push('<g font-size="12" fill="#6f6990">');
+    out.push('<g font-size="24" font-weight="600" fill="#9d97bd">');
     for (const m of [2, 8, 20, 28, 50, 82, 126]) {
-      if (m <= nMax) out.push(`<line x1="${X(m + 0.5)}" y1="${Y(0)}" x2="${X(m + 0.5)}" y2="${Y(0) + 5}" stroke="#6f6990"/><text x="${X(m + 0.5)}" y="${Y(0) + 19}" text-anchor="middle">${m}</text>`);
-      if (m <= zMax) out.push(`<line x1="${X(0) - 5}" y1="${Y(m + 0.5)}" x2="${X(0)}" y2="${Y(m + 0.5)}" stroke="#6f6990"/><text x="${X(0) - 9}" y="${Y(m + 0.5) + 4}" text-anchor="end">${m}</text>`);
+      if (m <= nMax) out.push(`<line x1="${X(m + 0.5)}" y1="${Y(0)}" x2="${X(m + 0.5)}" y2="${Y(0) + 13}" stroke="#9d97bd" stroke-width="3"/><text x="${X(m + 0.5)}" y="${Y(0) + 38}" text-anchor="middle">${m}</text>`);
+      if (m <= zMax) out.push(`<line x1="${X(0) - 13}" y1="${Y(m + 0.5)}" x2="${X(0)}" y2="${Y(m + 0.5)}" stroke="#9d97bd" stroke-width="3"/><text x="${X(0) - 18}" y="${Y(m + 0.5) + 8}" text-anchor="end">${m}</text>`);
     }
     out.push(`</g>
-      <text x="${X(nMax) + 8}" y="${H - 4}" text-anchor="end" font-size="14" fill="#14f1d9">N (neutrons) →</text>
-      <text x="${X(0) - 6}" y="${Y(zMax) - 14}" text-anchor="start" font-size="14" fill="#b44dff">↑ Z (protons)</text>`);
-    // stable nuclides: floating squares
+      <text x="${X(nMax) + 8}" y="${H - 4}" text-anchor="end" font-size="23" font-weight="600" fill="#14f1d9">N (neutrons) →</text>
+      <text x="${X(0) - 6}" y="${Y(zMax) - 26}" text-anchor="start" font-size="23" font-weight="600" fill="#b44dff">↑ Z (protons)</text>`);
+    // stable nuclides: floating squares (plus the decay chain of a natural radionuclide, in orange)
     const q = s * 0.78, pad = (s - q) / 2;
+    const extra = [];
+    if (CHAIN) for (const t of CHAIN.nodes.values()) if (!isNat(t)) extra.push(t);
     out.push('<g class="stable" filter="url(#glow)">');
-    for (const t of STABLE) {
-      const same = t.z === o.z;
+    for (const t of STABLE.concat(extra)) {
+      const inChain = CHAIN && CHAIN.nodes.has(t.key), same = t.z === o.z;
+      const fill = inChain ? '#ff8c1a' : same ? '#14f1d9' : '#b44dff';
       out.push(`<rect data-key="${t.key}" x="${X(t.n) + pad}" y="${Y(t.z + 1) + pad}" width="${q}" height="${q}" rx="1.2"
-        fill="${same ? '#14f1d9' : '#b44dff'}" fill-opacity="${same ? 0.95 : 0.7}"/>`);
+        fill="${fill}" fill-opacity="${inChain ? 0.9 : same ? 0.95 : 0.7}"/>`);
     }
     out.push('</g>');
+    if (CHAIN) {   // chain arrows on top of the squares: alpha purple, beta teal
+      out.push('<g stroke-width="2.4" stroke-linecap="round">');
+      for (const [a, d, m] of CHAIN.edges) out.push(`<line x1="${X(a.n + 0.5)}" y1="${Y(a.z + 0.5)}" x2="${X(d.n + 0.5)}" y2="${Y(d.z + 0.5)}" stroke="${chainCol(m)}"/>`);
+      out.push('</g>');
+    }
+    // label the stable end(s) of the chain
+    if (CHAIN) {
+      out.push('<g font-size="22" font-weight="700" fill="#d9a6ff" font-family="var(--sans)" style="paint-order:stroke" stroke="#05040a" stroke-width="5" text-anchor="end">');
+      CHAIN.ends.forEach((t, i) => out.push(`<text x="${X(t.n) - 6}" y="${Y(t.z + 0.5) + 6 + i * 4}">${svg(label(t))}</text>`));
+      out.push('</g>');
+    }
     // fission partner
     if (partner) {
       const cx = X(partner.n + 0.5), cy = Y(partner.z + 0.5), b = s * 1.6;
       out.push(`<g class="clickable" data-key="${partner.key}"><rect x="${cx - b / 2}" y="${cy - b / 2}" width="${b}" height="${b}" rx="2" fill="rgba(20,241,217,.15)" stroke="#14f1d9" stroke-width="1.6" filter="url(#glow2)"/>
-        <text x="${cx}" y="${cy + b + 12}" text-anchor="middle" font-size="13" font-weight="700" fill="#14f1d9" font-family="var(--sans)">${svg(label(partner))}</text></g>`);
+        <text x="${cx}" y="${cy + b + 16}" text-anchor="middle" font-size="18" font-weight="700" fill="#14f1d9" font-family="var(--sans)">${svg(label(partner))}</text></g>`);
     }
     // selected nuclide
     const cx = X(o.n + 0.5), cy = Y(o.z + 0.5), b = s * 2;
     const left = cx > W * 0.7;
     const dx = left ? -1 : 1;
-    out.push(`<g stroke="#ff8c1a" stroke-opacity="0.4" stroke-dasharray="3 4" stroke-width="1">
+    out.push(`<g stroke="#ff8c1a" stroke-opacity="0.75" stroke-dasharray="9 7" stroke-width="3.4">
         <line x1="${X(0)}" y1="${cy}" x2="${cx - b / 2}" y2="${cy}"/><line x1="${cx}" y1="${Y(0)}" x2="${cx}" y2="${cy + b / 2}"/></g>
-      <text x="${X(0) + 5}" y="${cy - 5}" font-size="12" fill="#ff8c1a">Z=${o.z}</text>
-      <text x="${cx + 5}" y="${Y(0) - 6}" font-size="12" fill="#ff8c1a">N=${o.n}</text>
+      <g font-size="27" font-weight="700" fill="#ff8c1a" style="paint-order:stroke" stroke="#05040a" stroke-width="6">
+        <text x="${X(0) + 9}" y="${cy - 10}">Z=${o.z}</text>
+        <text x="${cx + 9}" y="${Y(0) - 11}">N=${o.n}</text></g>
       <rect class="sel" x="${cx - b / 2}" y="${cy - b / 2}" width="${b}" height="${b}" rx="2.4" fill="#ff8c1a" filter="url(#glow2)"/>
       <line x1="${cx + dx * b * 0.7}" y1="${cy - b * 0.7}" x2="${cx + dx * 26}" y2="${cy - 26}" stroke="#ff8c1a" stroke-width="1.2"/>
-      <text x="${cx + dx * 30}" y="${cy - 30}" text-anchor="${left ? 'end' : 'start'}" font-size="22" font-weight="800" fill="#fff" font-family="var(--sans)"
-        style="paint-order:stroke" stroke="#05040a" stroke-width="5">${svg(label(o))}</text>`);
+      <text x="${cx + dx * 30}" y="${cy - 30}" text-anchor="${left ? 'end' : 'start'}" font-size="28" font-weight="800" fill="#fff" font-family="var(--sans)"
+        style="paint-order:stroke" stroke="#05040a" stroke-width="6">${svg(label(o))}</text>`);
     // magnifier footprint: ring + hovered cell, moved by the loupe code
-    out.push(`<g class="lens-mark" visibility="hidden"><circle r="${(LENS_R + 0.85) * s}" fill="rgba(255,255,255,.04)" stroke="#ece9f7" stroke-opacity=".7" stroke-width="1"/>
+    out.push(`<g class="lens-mark" visibility="hidden"><radialGradient id="lensFade"><stop offset="0" stop-color="#ece9f7" stop-opacity=".10"/><stop offset=".6" stop-color="#ece9f7" stop-opacity=".06"/><stop offset="1" stop-color="#ece9f7" stop-opacity="0"/></radialGradient>
+      <circle r="${(LENS_R + 0.5) * s}" fill="url(#lensFade)"/>
       <rect width="${s}" height="${s}" fill="none" stroke="#fff" stroke-width="1.2"/></g>`);
     out.push('</svg>');
     out.push(`<div class="chart-legend"><span><i style="background:#b44dff;box-shadow:0 0 6px #b44dff"></i>stable &amp; naturally occurring (${STABLE.length})</span>
       <span><i style="background:#14f1d9;box-shadow:0 0 6px #14f1d9"></i>natural isotopes of ${esc(ELEMENTS[o.z] || o.s)}</span>
       <span><i style="background:#ff8c1a;box-shadow:0 0 6px #ff8c1a"></i>${esc(name(o))}</span>
       ${partner ? '<span><i style="border:1.5px solid #14f1d9"></i>fission partner</span>' : ''}
+      ${CHAIN && CHAIN.edges.length ? `<span><i style="background:#ff8c1a;opacity:.85"></i>decay chain → ${CHAIN.ends.map(t => label(t)).join(', ') || '…'} (${CHAIN.nodes.size} nuclide${CHAIN.nodes.size === 1 ? '' : 's'})</span>
+        <span><i style="height:3px;width:14px;background:#b44dff;vertical-align:3px"></i>α <i style="height:3px;width:14px;background:#14f1d9;vertical-align:3px;margin-left:8px"></i>β / EC</span>` : ''}
       <span style="color:#6f6990">ticks at magic numbers · hover to magnify</span></div>`);
     return out.join('');
   }
@@ -277,9 +320,13 @@
   // ---------------------------------------------------------------- N-Z magnifier
   // A round lens beside the cursor showing the nuclide under it and every cell within LENS_R isotopes,
   // labelled "Symbol-A". Colours follow the chart: purple = stable & natural, teal = natural isotopes of the
-  // current element, orange = current nuclide. Known radioactive nuclides are outlined only.
-  const LENS_R = 3, LENS_C = 38;                              // radius in cells, cell size in px
-  const LENS_RAD = (LENS_R + 0.85) * LENS_C, LENS_D = Math.round(2 * LENS_RAD);
+  // current element, orange = current nuclide and its decay chain (arrows: alpha purple, beta teal).
+  // Known radioactive nuclides are outlined only.
+  // The lens disc reaches to the outer edge of the 4th ring, and every cell touching the disc is drawn,
+  // so there are no empty gaps at the rim. CSS keeps rings 1-3 fully visible and fades ring 4 to transparent.
+  const LENS_R = 4;                                           // radius in cells
+  const LENS_C = 44;                                          // cell size in px
+  const LENS_RAD = (LENS_R + 0.5) * LENS_C, LENS_D = Math.round(2 * LENS_RAD);
   const loupe = document.createElement('div');
   loupe.className = 'loupe';
   loupe.hidden = true;
@@ -291,11 +338,16 @@
     const c = LENS_C, h = LENS_D / 2, q = c * 0.86;
     const out = [`<svg width="${LENS_D}" height="${LENS_D}" viewBox="0 0 ${LENS_D} ${LENS_D}" style="width:${LENS_D}px;height:${LENS_D}px">
       <defs><clipPath id="lensClip"><circle cx="${h}" cy="${h}" r="${LENS_RAD - 1}"/></clipPath>
-        <filter id="lglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+        <filter id="lglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <marker id="lmA" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b44dff"/></marker>
+        <marker id="lmB" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#14f1d9"/></marker></defs>
       <g clip-path="url(#lensClip)" text-anchor="middle" font-weight="700">`];
-    for (let dz = LENS_R; dz >= -LENS_R; dz--) {
-      for (let dn = -LENS_R; dn <= LENS_R; dn++) {
-        if (dn * dn + dz * dz > (LENS_R + 0.5) ** 2) continue;
+    const reach = LENS_R + 1;
+    for (let dz = reach; dz >= -reach; dz--) {
+      for (let dn = -reach; dn <= reach; dn++) {
+        // skip cells that don't touch the lens disc (nearest point of the cell outside the radius)
+        const ex = Math.max(0, Math.abs(dn) - 0.5) * c, ey = Math.max(0, Math.abs(dz) - 0.5) * c;
+        if (ex * ex + ey * ey >= LENS_RAD * LENS_RAD) continue;
         const x = h + dn * c - q / 2, y = h - dz * c - q / 2;
         const t = (z + dz >= 0 && n + dn >= 0) ? NUC.get(`${z + dz}-${n + dn}`) : null;
         if (!t) {
@@ -305,11 +357,27 @@
         let fill = null, op = 1, ink = '#8f89ad';
         if (t.key === o.key) { fill = '#ff8c1a'; ink = '#05040a'; }
         else if (isNat(t) && t.z === o.z) { fill = '#14f1d9'; op = 0.95; ink = '#05040a'; }
+        else if (CHAIN && CHAIN.nodes.has(t.key)) { fill = '#ff8c1a'; op = 0.6; ink = '#fff'; }
         else if (isNat(t)) { fill = '#b44dff'; op = 0.7; ink = '#fff'; }
         const stroke = partner && t.key === partner.key ? ' stroke="#14f1d9" stroke-width="2"' : fill ? '' : ' stroke="#4d4766" stroke-width="1"';
         out.push(`<rect x="${x}" y="${y}" width="${q}" height="${q}" rx="3" fill="${fill || 'rgba(255,255,255,.03)'}" fill-opacity="${op}"${stroke}${fill ? ' filter="url(#lglow)"' : ''}/>`);
         const txt = `${t.s}-${t.a}`;
-        out.push(`<text x="${x + q / 2}" y="${y + q / 2 + 4}" font-size="11" fill="${ink}"${txt.length > 5 ? ` textLength="${q - 3}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(txt)}</text>`);
+        out.push(`<text x="${x + q / 2}" y="${y + q / 2 + 4.5}" font-size="13" fill="${ink}"${txt.length > 5 ? ` textLength="${q - 4}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(txt)}</text>`);
+      }
+    }
+    // decay-chain arrows, from the edge of the parent cell to the edge of the daughter cell
+    if (CHAIN) {
+      const lim = reach + 2;
+      for (const [a, d, m] of CHAIN.edges) {
+        const an = a.n - n, az = a.z - z, dn = d.n - n, dz = d.z - z;
+        if (Math.max(Math.abs(an), Math.abs(az)) > lim && Math.max(Math.abs(dn), Math.abs(dz)) > lim) continue;
+        const x0 = h + an * c, y0 = h - az * c, x1 = h + dn * c, y1 = h - dz * c;
+        const len = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+        const t = (q / 2) / Math.max(Math.abs(ux), Math.abs(uy));   // centre-to-box-edge distance along the arrow
+        const sx = x0 + ux * t, sy = y0 + uy * t, ex = x1 - ux * (t - 2), ey = y1 - uy * (t - 2);
+        const col = chainCol(m);
+        out.push(`<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#05040a" stroke-width="6" stroke-linecap="round" stroke-opacity=".8"/>
+          <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" marker-end="url(#${m === 'A' ? 'lmA' : 'lmB'})" filter="url(#lglow)"/>`);
       }
     }
     // cell under the cursor
@@ -318,7 +386,8 @@
     const t = NUC.get(`${z}-${n}`);
     let cap;
     if (t) {
-      const tag = t.key === o.key ? '<span class="tag o">this nuclide</span>' : partner && t.key === partner.key ? '<span class="tag t">fission partner</span>' : '';
+      const tag = t.key === o.key ? '<span class="tag o">this nuclide</span>' : partner && t.key === partner.key ? '<span class="tag t">fission partner</span>'
+        : CHAIN && CHAIN.nodes.has(t.key) ? '<span class="tag o">decay chain</span>' : '';
       const st = t.st ? 'stable' : `t½ ${fmtHL(t)}`;
       cap = `<div><b>${esc(t.s)}-${t.a}</b>${esc(ELEMENTS[t.z] || '')}${tag}</div>
         <div>Z ${z} · N ${n} · ${st}${t.ab != null ? ` · ${fmtPct(t.ab)}` : ''}</div>`;
@@ -348,7 +417,7 @@
       }
       loupe.hidden = false;
       // beside the cursor, clear of the ring; flip left / clamp at the window edges
-      const gap = (LENS_R + 0.85) * s * ctm.a + 14, w = loupe.offsetWidth, ht = loupe.offsetHeight;
+      const gap = (LENS_R + 0.5) * s * ctm.a + 14, w = loupe.offsetWidth, ht = loupe.offsetHeight;
       let x = e.clientX + gap;
       if (x + w > innerWidth - 8) x = e.clientX - gap - w;
       const y = Math.min(Math.max(8, e.clientY - LENS_D / 2), innerHeight - ht - 8);
@@ -525,6 +594,7 @@
     const partner = hasFP ? fi.best.p : null;
     const cards = [];
     cards.push(card('', 3, 'Nuclide', tileHTML(o)));
+    CHAIN = !o.st && o.ab != null ? decayChain(o) : null;
     cards.push(card('clear', 6, 'N vs Z · stable &amp; natural nuclides', chartSVG(o, partner)));
     cards.push(card('', 3, 'Properties', propsHTML(o, fi)));
     if (!o.st) {
