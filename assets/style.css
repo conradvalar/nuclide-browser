@@ -69,6 +69,21 @@ header {
 .brand .date b { color: var(--teal); font-weight: 600; text-shadow: 0 0 10px rgba(20,241,217,.5); }
 
 .actions { display: flex; gap: 10px; align-items: center; }
+
+/* Google search, between the title and the clock */
+.search { flex: 1 1 360px; max-width: 620px; margin: 0 auto; align-self: center; position: relative; }
+.search svg { position: absolute; left: 16px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%);
+  fill: none; stroke: var(--teal); stroke-width: 2.2; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(20,241,217,.6)); pointer-events: none; }
+.search input {
+  width: 100%; padding: 12px 20px 12px 46px; border-radius: 999px;
+  font: 500 16px var(--sans); color: var(--text); caret-color: var(--orange);
+  background: rgba(18, 14, 34, 0.7); border: 1px solid rgba(180, 77, 255, 0.45); outline: none;
+  box-shadow: 0 0 18px rgba(180, 77, 255, 0.15), inset 0 0 12px rgba(180, 77, 255, 0.08);
+  transition: border-color .2s, box-shadow .2s;
+}
+.search input::placeholder { color: var(--faint); }
+.search input:focus { border-color: var(--teal); box-shadow: 0 0 24px rgba(20, 241, 217, 0.3), inset 0 0 12px rgba(20, 241, 217, 0.08); }
+.search input::-webkit-search-cancel-button { filter: hue-rotate(140deg); cursor: pointer; }
 .clock { font-family: var(--mono); font-size: 22px; color: var(--orange); text-shadow: 0 0 12px rgba(255,140,26,.55); margin-right: 8px; }
 button.ghost {
   font: 600 13px var(--sans); letter-spacing: 0.08em; text-transform: uppercase;
@@ -128,8 +143,12 @@ button.ghost:hover { background: rgba(20, 241, 217, 0.16); box-shadow: 0 0 22px 
 }
 .tile.radio { animation: tilepulse 3.2s ease-in-out infinite; }
 @keyframes tilepulse { 50% { box-shadow: 0 0 40px rgba(255,140,26,.7), inset 0 0 36px rgba(255,140,26,.18); } }
-.tile .corners { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 14px; }
-.tile .corners span b { font-size: 20px; color: var(--text); font-weight: 700; }
+/* Text inside the tile is sized in cqw (1% of the tile's content width): the frame keeps its size, and each
+   text size is the same for every nuclide. The name size is set so the widest one, "Rutherfordium-253"
+   (9.84 em in this font), still fits; the mass so "100.9693180 u" (7.62 em) fits. */
+.tile { container-type: inline-size; }
+.tile .corners { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--mono); font-size: 6.2cqw; }
+.tile .corners span b { font-size: 11.5cqw; color: var(--text); font-weight: 700; }
 .tile .corners .lz { color: var(--purple); } .tile .corners .lz b { text-shadow: 0 0 10px rgba(180,77,255,.8); }
 .tile .corners .ln { color: var(--teal); text-align: right; } .tile .corners .ln b { text-shadow: 0 0 10px rgba(20,241,217,.8); }
 .notation {
@@ -143,8 +162,8 @@ button.ghost:hover { background: rgba(20, 241, 217, 0.16); box-shadow: 0 0 22px 
   text-shadow: 0 0 6px rgba(255,255,255,.5), 0 0 22px rgba(255,140,26,.75), 0 0 48px rgba(255,140,26,.4); }
 .notation .N { grid-column: 3; grid-row: 2; align-self: start; font-size: clamp(16px, 1.6vw, 22px); color: var(--teal); text-shadow: 0 0 12px rgba(20,241,217,.8); }
 .tile .foot { text-align: center; }
-.tile .name { font-size: clamp(16px, 1.5vw, 20px); font-weight: 700; letter-spacing: .04em; }
-.tile .mass { font-family: var(--mono); font-size: 14px; color: var(--orange); margin-top: 2px; }
+.tile .name { font-size: 9.7cqw; font-weight: 700; letter-spacing: .04em; white-space: nowrap; line-height: 1.15; }
+.tile .mass { font-family: var(--mono); font-size: 8.4cqw; color: var(--orange); margin-top: 3px; white-space: nowrap; }
 .badge {
   display: inline-block; margin-top: 14px; padding: 5px 12px; border-radius: 999px;
   font: 700 12px var(--sans); letter-spacing: .14em; text-transform: uppercase;
@@ -152,6 +171,27 @@ button.ghost:hover { background: rgba(20, 241, 217, 0.16); box-shadow: 0 0 22px 
 .badge.stable { color: var(--teal); border: 1px solid rgba(20,241,217,.6); box-shadow: 0 0 14px rgba(20,241,217,.3); }
 .badge.radio { text-transform: none; letter-spacing: .06em; font-size: 13px; color: var(--orange); border: 1px solid rgba(255,140,26,.6); box-shadow: 0 0 14px rgba(255,140,26,.35); }
 .tile-wrap { text-align: center; }
+
+/* nucleus tags: fill the card below the tile; always 4 equal rows so every tag has the same height */
+.card.nuc { display: flex; flex-direction: column; }
+.card.nuc .tile-wrap { flex: none; }
+.ntags { flex: 1; display: grid; grid-template-rows: repeat(4, minmax(44px, 1fr)); gap: 10px; margin-top: 18px; }
+.ntag {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+  padding: 0 14px; border-radius: 12px; border: 1px solid; background: rgba(255,255,255,0.025);
+}
+.ntag .k { font: 700 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.ntag .v { font: 700 16px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.ntag.big .k { font-size: 13px; }
+.ntag.big .v { font-size: 22px; }
+.ntag.o { border-color: rgba(255,140,26,.55); box-shadow: 0 0 14px rgba(255,140,26,.18), inset 0 0 14px rgba(255,140,26,.06); }
+.ntag.o .k { color: var(--orange); text-shadow: 0 0 8px rgba(255,140,26,.5); }
+.ntag.o.big .v { color: var(--orange); text-shadow: 0 0 10px rgba(255,140,26,.5); }
+.ntag.t { border-color: rgba(20,241,217,.5); box-shadow: 0 0 14px rgba(20,241,217,.15), inset 0 0 14px rgba(20,241,217,.05); }
+.ntag.t .k { color: var(--teal); text-shadow: 0 0 8px rgba(20,241,217,.5); }
+.ntag.t.big .v { color: var(--teal); text-shadow: 0 0 10px rgba(20,241,217,.5); }
+.ntag.p { border-color: rgba(180,77,255,.55); box-shadow: 0 0 14px rgba(180,77,255,.18), inset 0 0 14px rgba(180,77,255,.06); }
+.ntag.p .k { color: #c98bff; text-shadow: 0 0 8px rgba(180,77,255,.6); }
 
 /* ---------- properties ---------- */
 dl.props { display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; margin: 0; font-size: 14px; }

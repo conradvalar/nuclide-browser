@@ -181,8 +181,52 @@
           <div class="mass">${o.m != null ? o.m.toFixed(7) : '—'} u</div>
         </div>
       </div>
-      ${o.st ? '<span class="badge stable">Stable</span>' : `<span class="badge radio">t½ ${fmtHL(o)}</span>`}
     </div>`;
+  }
+
+  // ---------------------------------------------------------------- nucleus tags under the tile (at most 4)
+  const MAGIC = [2, 8, 20, 28, 50, 82, 126];
+  let SERIES = null;   // natural decay series, built on first use
+  function seriesOf(o) {
+    if (!SERIES) SERIES = [['92-146', 'U-238 series'], ['92-143', 'U-235 series'], ['90-142', 'Th-232 series']]
+      .filter(([k]) => NUC.has(k)).map(([k, nm]) => ({ nm, head: k, keys: new Set([k, ...decayChain(NUC.get(k)).nodes.keys()]) }));
+    return SERIES.filter(sr => sr.keys.has(o.key));
+  }
+  function nucleusTags(o, fi) {
+    const tags = [];
+    // 1. half-life (always)
+    tags.push({ k: 'Half-life', v: fmtHL(o), c: o.st ? 't' : 'o', big: true });
+    // 2. which side of the valley of stability, from the beta Q-values (decay mode as the tie-breaker)
+    if (!o.st) {
+      const m = (o.dk[0] || [])[0] || '';
+      const how = m === 'A' ? 'α emitter' : /SF/.test(m) ? 'fissions (SF)' : /^B-|^2B-/.test(m) ? 'β⁻ decay'
+        : m === 'EC' || m === '2EC' ? 'EC' : /^(EC|B\+|2B\+)/.test(m) ? 'β⁺ / EC' : /^2?P$/.test(m) ? 'p emission' : m === 'N' ? 'n emission' : '';
+      const nr = o.qb > 0, pr = o.qe > 0;
+      const side = nr && !pr ? 'n' : pr && !nr ? 'p' : nr && pr ? (/^B-|^2B-/.test(m) ? 'n' : 'p') : 's';
+      if (side === 'n') tags.push({ k: 'Neutron-rich', v: how, c: 't' });
+      else if (side === 'p') tags.push({ k: 'Proton-rich', v: how, c: 'p' });
+      else tags.push({ k: 'β-stable', v: how, c: 'p' });
+    }
+    // 3. U-235 fission product
+    if (fi) tags.push({ k: '²³⁵U IFY', v: fmtFY(fi.f.c || fi.f.i), c: 'o' });
+    // 4. magic numbers
+    const mz = MAGIC.includes(o.z), mn = MAGIC.includes(o.n);
+    if (mz && mn) tags.push({ k: 'Doubly magic', v: `Z=${o.z} · N=${o.n}`, c: 'p' });
+    else if (mz) tags.push({ k: 'Magic proton number', v: `Z=${o.z}`, c: 'p' });
+    else if (mn) tags.push({ k: 'Magic neutron number', v: `N=${o.n}`, c: 'p' });
+    // 5. found in nature
+    if (o.ab != null) tags.push({ k: 'Naturally occurring', v: fmtPct(o.ab), c: 't' });
+    // 6. member of a natural decay series
+    for (const sr of seriesOf(o)) tags.push({ k: sr.head === o.key ? 'Heads the' : 'Member of', v: sr.nm, c: 'o' });
+    // 7. nucleon pairing (always applies; fills any remaining slot)
+    const ez = o.z % 2 === 0, en = o.n % 2 === 0;
+    tags.push(ez && en ? { k: 'Even–even', v: 'all paired', c: 'p' } : !ez && !en ? { k: 'Odd–odd', v: 'p + n unpaired', c: 'p' }
+      : { k: 'Odd A', v: ez ? 'odd neutron' : 'odd proton', c: 'p' });
+    return tags.slice(0, 4);
+  }
+  function tagsHTML(o, fi) {
+    return `<div class="ntags">${nucleusTags(o, fi).map(t =>
+      `<div class="ntag ${t.c}${t.big ? ' big' : ''}"><span class="k">${t.k}</span><span class="v">${t.v}</span></div>`).join('')}</div>`;
   }
 
   function propsHTML(o, fi) {
@@ -593,7 +637,7 @@
     const hasFP = !!(fi && fi.binary && fi.best);
     const partner = hasFP ? fi.best.p : null;
     const cards = [];
-    cards.push(card('', 3, 'Nuclide', tileHTML(o)));
+    cards.push(card('nuc', 3, 'Nuclide', tileHTML(o) + tagsHTML(o, fi)));
     CHAIN = !o.st && o.ab != null ? decayChain(o) : null;
     cards.push(card('clear', 6, 'N vs Z · stable &amp; natural nuclides', chartSVG(o, partner)));
     cards.push(card('', 3, 'Properties', propsHTML(o, fi)));
@@ -619,6 +663,14 @@
   document.addEventListener('keydown', e => {
     if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && e.target === document.body) show(randomKey());
   });
+  // search box: focused on load (autofocus can lose out to scripts), Esc leaves it so R works again
+  const q = document.getElementById('q');
+  if (q) {
+    const focusQ = () => { if (document.activeElement !== q) q.focus({ preventScroll: true }); };
+    focusQ();
+    addEventListener('load', focusQ);
+    q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; q.blur(); } });
+  }
 
   // header date + clock
   const dateEl = document.getElementById('date'), clockEl = document.getElementById('clock');
@@ -631,7 +683,7 @@
 
   document.getElementById('footer').innerHTML =
     `${POOL.length.toLocaleString()} nuclides in rotation (all stable + radioactive with t½ ≥ 1 s) · Data: ${esc(D.source)}, built ${esc(D.built)} · ` +
-    'Press <kbd>R</kbd> for another · open <kbd>index.html#Cs-137</kbd> to jump to one';
+    'Press <kbd>Esc</kbd> then <kbd>R</kbd> for another · open <kbd>index.html#Cs-137</kbd> to jump to one';
 
   window.IOTD = { show, pool: POOL };   // handy from the dev console: IOTD.show('55-82')
 
