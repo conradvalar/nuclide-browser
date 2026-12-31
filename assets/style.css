@@ -200,6 +200,28 @@ dl.props dd { margin: 0; text-align: right; white-space: nowrap; font-family: va
 dl.props dd.hi { color: var(--orange); text-shadow: 0 0 8px rgba(255,140,26,.5); }
 dl.props dd.tl { color: var(--teal); }
 dl.props .sep { grid-column: 1 / -1; height: 1px; background: linear-gradient(90deg, transparent, var(--edge), transparent); margin: 2px 0; }
+/* simulated HPGe gamma spectrum, filling the rest of the properties card */
+.card.props { display: flex; flex-direction: column; }
+.card.props dl.props { flex: none; }
+.card h2.gs-h { margin: 16px 0 6px; flex: none; }
+.card h2 .lc { text-transform: none; font-size: 1.15em; }
+.gspec { position: relative; flex: 1 1 auto; min-height: 190px; }
+.gspec svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.gspec svg text { font-size: 9.5px; }
+.gs-ax path { stroke: var(--faint); stroke-width: 1.2; fill: none; }
+.gs-ax path.gs-grid { stroke: rgba(143, 137, 173, .12); stroke-width: 1; stroke-dasharray: 2 4; }
+.gs-ax text { fill: var(--muted); }
+.gs-ax .gs-unit { fill: var(--faint); font-size: 9px; letter-spacing: .08em; }
+.gspec svg text.gs-lab { font-weight: 700; font-size: 10.5px; }
+.gs-g { fill: var(--teal); filter: drop-shadow(0 0 3px rgba(20,241,217,.7)); }
+.gs-an { fill: var(--orange); filter: drop-shadow(0 0 3px rgba(255,140,26,.7)); }
+.gs-x { fill: var(--purple); filter: drop-shadow(0 0 3px rgba(180,77,255,.8)); }
+.gs-esc { fill: var(--muted); }
+path.gs-ce { stroke: var(--purple); stroke-width: 1.2; stroke-dasharray: 3 2; fill: none; filter: drop-shadow(0 0 3px rgba(180,77,255,.8)); }
+.gs-cel { fill: var(--purple); font-weight: 700; }
+.gs-cc { fill: #cfa8ff; font-style: italic; opacity: .85; }
+.gs-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  color: var(--muted); font-size: 13px; border: 1px dashed rgba(143, 137, 173, .25); border-radius: 10px; }
 
 /* ---------- charts ---------- */
 svg { display: block; width: 100%; height: auto; overflow: visible; }

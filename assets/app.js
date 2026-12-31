@@ -232,11 +232,9 @@
   function propsHTML(o, fi) {
     const rows = [];
     const row = (k, v, cls = '') => rows.push(`<dt>${k}</dt><dd class="${cls}">${v}</dd>`);
-    row('Mass number A', o.a, 'hi');
-    row('Protons Z / Neutrons N', `${o.z} / ${o.n}`);
-    row('N − Z', o.n - o.z);
+    // A, Z, N and the half-life are already on the tile and its tags
+    row('N − Z', o.n - o.z, 'hi');
     row('Spin-parity J<sup>π</sup>', esc(o.jp || '—'), 'tl');
-    row('Half-life', fmtHL(o), o.st ? 'tl' : 'hi');
     if (o.ab != null) row('Natural abundance', fmtPct(o.ab), 'tl');
     rows.push('<div class="sep"></div>');
     row('Atomic mass', o.m != null ? `${o.m.toFixed(6)} u` : '—');
@@ -250,7 +248,255 @@
       row('<sup>235</sup>U fission yield, cum.', fmtFY(fi.f.c), 'hi');
     }
     if (o.dis) row('Discovered', esc(o.dis));
-    return `<dl class="props">${rows.join('')}</dl>`;
+    return `<dl class="props">${rows.join('')}</dl>
+      <h2 class="gs-h"><span class="lc">γ</span> spectrum <span class="tag">HPGe · simulated</span></h2><div class="gspec"></div>`;
+  }
+
+  // ---------------------------------------------------------------- simulated HPGe gamma spectrum
+  // What a strong point source of the nuclide would give in front of a ~40 % coaxial HPGe detector. Each line
+  // (gammas, 511 keV annihilation, K X-rays) gets a Gaussian photopeak, a Klein-Nishina Compton continuum that ends
+  // in a rounded Compton edge, a multiple-scatter fill between edge and peak, a backscatter bump, a small
+  // incomplete-charge-collection step and, above 1022 keV, single and double escape peaks. The tallest channel holds
+  // ~10^6 counts; seeded Poisson noise keeps each nuclide's spectrum the same every time it is shown.
+  const ME = 510.999, NCH = 4096, SQ2 = Math.SQRT2;
+  const fwhmAt = E => Math.sqrt(0.8 + 0.0018 * E);                                        // keV: ~1.0 @122, ~1.8 @1332
+  const effPeak = E => Math.pow(E / 100, -0.9) * (1 - Math.exp(-Math.pow(E / 45, 2.5)));   // full-energy efficiency (relative)
+  const peakToTotal = E => 1 / (1 + Math.pow(E / 260, 1.05));
+  const comptonEdge = E => { const a = E / ME; return E * 2 * a / (1 + 2 * a); };
+  function erf(x) {
+    const s = Math.sign(x); x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x));
+  }
+  const erfc = x => 1 - erf(x);
+  function seeded(str) {   // mulberry32 seeded from a string
+    let a = 0;
+    for (const ch of str) a = (Math.imul(a ^ ch.charCodeAt(0), 2654435761) + 0x9e3779b9) | 0;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function poisson(rand, n) {
+    if (n <= 0) return 0;
+    if (n < 30) { const L = Math.exp(-n); let k = 0, p = 1; do { k++; p *= rand(); } while (p > L); return k - 1; }
+    const g = Math.sqrt(-2 * Math.log(rand() || 1e-12)) * Math.cos(2 * Math.PI * rand());
+    return Math.max(0, Math.round(n + Math.sqrt(n) * g));
+  }
+  const niceStep = (range, maxTicks) => [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000].find(s => range / s <= maxTicks) || 10000;
+
+  function spectrumModel(o, det) {
+    const lines = [];
+    if (det) {
+      for (const [e, i] of det.gl || []) lines.push({ e, i, k: 'g' });
+      if (det.an) lines.push({ e: ME, i: det.an, k: 'an' });
+      for (const [e, i] of det.xl || []) lines.push({ e, i, k: 'x' });
+    }
+    const md0 = ((det && det.md) || [])[0];
+    const bm = ((det && det.md) || []).find(d => d.m === 'B-' && d.r && d.r.e);
+    if (!lines.length && !bm) {
+      const m = md0 ? md0.m : '';
+      return { msg: o.st ? 'Stable: no γ emission' : m === 'A' ? 'α decay: no significant γ lines'
+        : /^(EC|2EC)$/.test(m) ? 'EC decay: X-rays below 10 keV only' : 'No significant γ lines' };
+    }
+    const rand = seeded(o.key);
+    let xmax, model;
+    const peaks = [];
+    if (lines.length) {
+      for (const l of lines) {
+        const f = l.k === 'an' ? Math.hypot(fwhmAt(l.e), 2.4) : fwhmAt(l.e);   // 511: Doppler broadened
+        l.sig = f / 2.355;
+        l.area = l.i / 100 * effPeak(l.e);
+        l.h = l.area / (l.sig * Math.sqrt(2 * Math.PI));
+      }
+      const hmax = Math.max(...lines.map(l => l.h));
+      const vis = lines.filter(l => l.h >= hmax * 2e-3);   // weaker peaks would vanish in the continuum
+      const top = Math.max(150, Math.max(...vis.map(l => l.e)) * 1.1);
+      const st = niceStep(top, 6);
+      xmax = Math.ceil(top / st) * st;
+      const w = xmax / NCH;
+      model = new Float64Array(NCH);
+      const gauss = (E, A, s) => {
+        const j0 = Math.max(0, Math.floor((E - 6 * s) / w)), j1 = Math.min(NCH - 1, Math.ceil((E + 6 * s) / w));
+        for (let j = j0; j <= j1; j++) model[j] += A * 0.5 * (erf((j * w + w - E) / (SQ2 * s)) - erf((j * w - E) / (SQ2 * s)));
+      };
+      const shape = new Float64Array(NCH);
+      for (const l of lines) {
+        const E = l.e;
+        gauss(E, l.area, l.sig);
+        // Compton continuum: single-scatter Klein-Nishina shape with a rounded edge, plus a multiple-scatter fill
+        const comp = l.area * (1 / peakToTotal(E) - 1), a = E / ME, Ec = comptonEdge(E);
+        const kn = t => 2 + (t * t) / (a * a * (1 - t) * (1 - t)) + (t / (1 - t)) * (t - 2 / a);
+        const knEc = kn(Ec / E), se = Math.max(1.5 * l.sig, 0.01 * Ec + 1);
+        const jmax = Math.min(NCH - 1, Math.floor(E / w));
+        let sum = 0;
+        for (let j = 0; j <= jmax; j++) {
+          const T = (j + 0.5) * w;
+          const single = kn(Math.min(T, Ec) / E) * 0.5 * erfc((T - Ec) / (SQ2 * se));
+          const multi = 0.13 * knEc * Math.min(1, (E - T) / (E - Ec)) * 0.5 * erfc((T - E + 2 * l.sig) / (SQ2 * l.sig));
+          shape[j] = single + multi; sum += shape[j];
+        }
+        if (sum > 0) for (let j = 0; j <= jmax; j++) model[j] += shape[j] / sum * comp * 0.95;
+        // backscatter (photons scattered back into the crystal from the shield and source holder)
+        const Eb = E / (1 + 2 * a);
+        if (E > 150) gauss(Eb, comp * 0.05, 0.05 * Eb + 4);
+        // low-energy step under the peak (incomplete charge collection)
+        for (let j = 0; j <= jmax; j++) model[j] += l.h * 0.0012 * w * 0.5 * erfc(((j + 0.5) * w - E) / (SQ2 * l.sig));
+        // pair production: single and double escape peaks
+        if (E > 1100) {
+          const r = 0.14 * Math.pow((E - 1022) / 1000, 1.1);
+          gauss(E - ME, l.area * r, fwhmAt(E - ME) / 2.355);
+          gauss(E - 2 * ME, l.area * r * 0.45, fwhmAt(E - 2 * ME) / 2.355);
+          if (l.h * r >= hmax * 4e-3) peaks.push({ e: E - ME, k: 'se', pri: 1 }, { e: E - 2 * ME, k: 'de', pri: 1 });
+        }
+      }
+      for (const l of vis) peaks.push({ e: l.e, k: l.k, pri: 0, area: l.area, line: l });
+      const mx = Math.max(...model);
+      for (let j = 0; j < NCH; j++) model[j] *= 1e6 / mx;
+    } else {
+      // pure beta-minus emitter: no lines, only the bremsstrahlung of the betas stopping in source and housing
+      const Em = bm.r.e, st = niceStep(Em * 1.15, 6);
+      xmax = Math.ceil(Math.max(150, Em * 1.15) / st) * st;
+      const w = xmax / NCH;
+      model = new Float64Array(NCH);
+      for (let j = 0; j < NCH; j++) {
+        const T = (j + 0.5) * w;
+        if (T < Em) model[j] = Math.pow(1 - T / Em, 2.2) / (T + 25) * (1 - Math.exp(-Math.pow(T / 30, 2.5)));
+      }
+      const mx = Math.max(...model);
+      for (let j = 0; j < NCH; j++) model[j] *= 3e3 / mx;
+    }
+    // room background and the electronics' low-energy threshold, then counting noise
+    const w = xmax / NCH, counts = new Float64Array(NCH);
+    for (let j = 0; j < NCH; j++) {
+      const T = (j + 0.5) * w;
+      model[j] = (model[j] + 25 * Math.exp(-T / 300) + 1.2) / (1 + Math.exp(-(T - 9) / 1.2));
+      counts[j] = poisson(rand, model[j]);
+    }
+    for (const p of peaks) {   // noiseless height at the peak, for placing labels
+      const j = Math.min(NCH - 1, Math.floor(p.e / w));
+      p.hc = Math.max(model[Math.max(0, j - 1)], model[j], model[Math.min(NCH - 1, j + 1)]);
+    }
+    const comptonFor = lines.filter(l => l.k !== 'x' && l.e > 120).sort((p, q) => q.area - p.area).slice(0, 2);
+    return { xmax, w, model, counts, peaks, compton: comptonFor, brems: !lines.length ? bm.r.e : null };
+  }
+
+  function spectrumSVG(m, W, H) {
+    if (m.msg) return `<div class="gs-msg">${m.msg}</div>`;
+    const ml = 30, mr = 8, mt = 4, mb = 24, room = 42;
+    const pw = W - ml - mr, ph = H - mt - mb;
+    const lmax = Math.log10(Math.max(...m.counts, 10));
+    const ytop = lmax * ph / Math.max(ph - room, ph * 0.5);   // leaves `room` px above the tallest peak for its label
+    const X = e => ml + e / m.xmax * pw;
+    const Y = v => mt + ph - Math.log10(Math.max(v, 1)) / ytop * ph;
+    const f1 = v => v.toFixed(1);
+    // decimate 4096 channels to pixel columns, keeping each column's maximum so narrow peaks keep their height
+    const env = [], envModel = [];
+    for (let px = 0; px < pw; px++) {
+      const j0 = Math.floor(px / pw * NCH), j1 = Math.max(j0 + 1, Math.floor((px + 1) / pw * NCH));
+      let c = 0, mm = 0;
+      for (let j = j0; j < j1 && j < NCH; j++) { if (m.counts[j] > c) c = m.counts[j]; if (m.model[j] > mm) mm = m.model[j]; }
+      env.push(c); envModel.push(mm);
+    }
+    const pts = env.map((c, px) => `${f1(ml + px + 0.5)},${f1(Y(c))}`);
+    const line = 'M' + pts.join('L');
+    const area = `${line}L${f1(ml + pw - 0.5)},${mt + ph}L${ml + 0.5},${mt + ph}Z`;
+    const out = [];
+    out.push(`<defs>
+      <filter id="gsGlow" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/>
+        <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <linearGradient id="gsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b44dff" stop-opacity=".32"/><stop offset="1" stop-color="#b44dff" stop-opacity="0"/></linearGradient>
+    </defs>`);
+    // axes and ticks
+    const step = niceStep(m.xmax, Math.max(2, Math.floor(pw / 52)));
+    out.push(`<g class="gs-ax"><path d="M${ml},${mt}V${mt + ph}H${ml + pw}"/>`);
+    for (let e = 0; e <= m.xmax + 1e-6; e += step) {
+      const x = X(e);
+      out.push(`<path d="M${f1(x)},${mt + ph}v4"/><text x="${f1(x)}" y="${mt + ph + 14}" text-anchor="middle">${e}</text>`);
+    }
+    out.push(`<text x="${ml + pw}" y="${mt + ph + 23}" text-anchor="end" class="gs-unit">keV</text>`);
+    const dstep = ytop > 5 ? 2 : 1;
+    for (let d = dstep; d < ytop - 0.3; d += dstep) {
+      const y = mt + ph - d / ytop * ph;
+      out.push(`<path d="M${ml - 4},${f1(y)}h4"/><path class="gs-grid" d="M${ml},${f1(y)}h${pw}"/>` +
+        `<text x="${ml - 6}" y="${f1(y + 3.5)}" text-anchor="end">10<tspan baseline-shift="super" font-size="7">${d}</tspan></text>`);
+    }
+    out.push('</g>');
+    // the spectrum: soft fill, then the glowing white trace
+    out.push(`<path d="${area}" fill="url(#gsFill)"/>`);
+    out.push(`<path d="${line}" fill="none" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" filter="url(#gsGlow)"/>`);
+    const placed = [];   // x positions of labels already drawn
+    const free = (x, d = 11) => placed.every(p => Math.abs(p - x) >= d);
+    const envAt = (e, hw = 0) => {   // highest trace point (counts) within +-hw px of energy e
+      const px = Math.round(X(e) - ml);
+      let v = 0;
+      for (let i = Math.max(0, px - hw); i <= Math.min(pw - 1, px + hw); i++) v = Math.max(v, env[i]);
+      return v;
+    };
+    // photopeak labels (strongest first), then escape peaks if there is room
+    const lbl = [...m.peaks].sort((p, q) => p.pri - q.pri || q.hc - p.hc);
+    let nLab = 0;
+    const maxLab = Math.max(3, Math.min(7, Math.floor(pw / 40)));
+    for (const p of lbl) {
+      if (nLab >= maxLab) break;
+      const x = X(p.e);
+      if (x < ml + 4 || x > ml + pw - 2 || !free(x)) continue;
+      const txt = p.k === 'se' ? 'SE' : p.k === 'de' ? 'DE' : p.k === 'an' ? '511 β⁺' : p.k === 'x' ? `${p.e.toFixed(1)} X` : p.e.toFixed(1);
+      const cls = { g: 'gs-g', an: 'gs-an', x: 'gs-x', se: 'gs-esc', de: 'gs-esc' }[p.k];
+      const y = Math.max(mt + 30, Y(Math.max(p.hc, envAt(p.e, 1))) - 4);
+      out.push(`<text class="gs-lab ${cls}" transform="translate(${f1(x + 3.2)},${f1(y)}) rotate(-90)">${txt}</text>`);
+      placed.push(x);
+      nLab++;
+    }
+    // Compton edges of the strongest lines, and a label on one Compton continuum
+    const ceDone = [];
+    for (const l of m.compton) {
+      const Ec = comptonEdge(l.e), x = X(Ec);
+      if (x < ml + 12 || x > ml + pw - 4 || ceDone.some(p => Math.abs(p - x) < 14)) continue;
+      const yl = Y(envAt(Ec, 2)) - 5;
+      out.push(`<path class="gs-ce" d="M${f1(x)},${f1(yl)}V${f1(yl - 20)}"/>`);
+      if (free(x, 9)) out.push(`<text class="gs-cel" x="${f1(x)}" y="${f1(yl - 23)}" text-anchor="middle">CE</text>`);
+      ceDone.push(x);
+    }
+    // "Compton continuum" sits just under the trace, inside the shaded area, where no peak or label can be
+    for (const l of m.compton) {
+      const Ec = comptonEdge(l.e), x0 = X(Ec * 0.1), x1 = X(Ec * 0.92), tw = 90;
+      if (x1 - x0 < tw + 4) continue;
+      const xc = (x0 + x1) / 2;
+      let lo = Infinity;
+      for (let px = Math.round(xc - tw / 2 - ml); px <= Math.round(xc + tw / 2 - ml); px++) lo = Math.min(lo, envModel[px] || 1);
+      const y = Y(lo * 0.8) + 11;
+      if (y > mt + ph - 6) continue;
+      out.push(`<text class="gs-cc" x="${f1(xc)}" y="${f1(y)}" text-anchor="middle">Compton continuum</text>`);
+      break;
+    }
+    if (m.brems != null) {
+      const x = X(m.brems), y = Y(envAt(m.brems * 0.9, 2)) - 4;
+      out.push(`<path class="gs-ce" d="M${f1(x)},${mt + ph}V${f1(Math.min(y, mt + ph - 30))}"/>` +
+        `<text class="gs-lab gs-an" transform="translate(${f1(x + 3.2)},${f1(Math.min(y, mt + ph - 30) - 2)}) rotate(-90)">β⁻ end ${Math.round(m.brems)}</text>` +
+        `<text class="gs-cc" x="${f1(ml + pw / 2)}" y="${mt + 14}" text-anchor="middle">bremsstrahlung only · no γ lines</text>`);
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Simulated HPGe gamma spectrum">${out.join('')}</svg>`;
+  }
+
+  // draws the spectrum at the container's size, again whenever that size changes
+  let specRO = null;
+  function initSpectrum(el, o, det) {
+    if (specRO) specRO.disconnect();
+    if (!el) return;
+    const m = spectrumModel(o, det);
+    let last = '';
+    const draw = () => {
+      const W = Math.round(el.clientWidth), H = Math.round(el.clientHeight);
+      if (W < 60 || H < 50 || `${W}x${H}` === last) return;
+      last = `${W}x${H}`;
+      el.innerHTML = spectrumSVG(m, W, H);
+    };
+    draw();
+    specRO = new ResizeObserver(draw);
+    specRO.observe(el);
   }
 
   // Decay chain of a natural radionuclide, followed through every branch of at least 0.01 % until truly stable nuclides.
@@ -653,6 +899,7 @@
     // layout hints for the full-screen pages (fit.css): radioactive or stable, with or without a fission partner
     grid.className = `${o.st ? 'is-stable' : 'is-radio'} ${hasFP ? 'has-fp' : 'no-fp'}`;
     initLoupe(grid.querySelector('svg.nz'), o, partner);
+    initSpectrum(grid.querySelector('.gspec'), o, det);
     document.title = `${name(o)} · Isotope of the Day`;
     window.scrollTo({ top: 0 });
   }

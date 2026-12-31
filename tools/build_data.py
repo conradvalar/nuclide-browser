@@ -72,6 +72,20 @@ def is_ground(row):
 
 
 # decay mode -> IAEA radiation type to request
+def merge_lines(lines, tol):
+    """Merge (energy, intensity) lines closer than tol keV (intensity-weighted energy, summed
+    intensity); return them strongest first."""
+    lines = sorted((e, i) for e, i in lines if e and i and i > 0)
+    out = []
+    for e, i in lines:
+        if out and e - out[-1][0] <= tol:
+            e0, i0 = out[-1]
+            out[-1] = ((e0 * i0 + e * i) / (i0 + i), i0 + i)
+        else:
+            out.append((e, i))
+    return sorted(out, key=lambda l: -l[1])
+
+
 RAD_TYPE = {
     "A": "a",
     "B-": "bm", "2B-": "bm", "B-N": "bm", "B-2N": "bm", "B-A": "bm",
@@ -227,7 +241,24 @@ def main():
             best = max(g, key=lambda r: num(r.get("intensity"), 0) or 0)
             if (num(best.get("intensity"), 0) or 0) >= 1e-3:
                 gam = [r3(num(best["energy"]), 7), r3(num(best["intensity"]), 4)]
-        detail[f"{key[0]}-{key[1]}"] = {"md": modes, "g": gam}
+        d = {"md": modes, "g": gam}
+        # Lines for the simulated gamma spectrum. In the gamma file, rows with a start level are
+        # gamma transitions; the rest are annihilation radiation (511 keV) and X-rays.
+        gl = merge_lines([(num(r.get("energy")), num(r.get("intensity"))) for r in g], 0.05)
+        gl = [l for l in gl if l[1] >= 0.01][:12]
+        if gl:
+            d["gl"] = [[r3(e, 6), r3(i, 3)] for e, i in sorted(gl)]
+        other = [r for r in rr.get("g", []) if not r.get("start_level_energy")]
+        ann = sum(num(r.get("intensity"), 0) or 0 for r in other
+                  if abs((num(r.get("energy"), 0) or 0) - 511) < 0.5)
+        if ann >= 0.01:
+            d["an"] = r3(ann, 4)
+        xl = merge_lines([(num(r.get("energy")), num(r.get("intensity"))) for r in other
+                          if 10 <= (num(r.get("energy"), 0) or 0) < 505], 1.0)
+        xl = [l for l in xl if l[1] >= 0.1][:4]
+        if xl:
+            d["xl"] = [[r3(e, 5), r3(i, 3)] for e, i in sorted(xl)]
+        detail[f"{key[0]}-{key[1]}"] = d
 
     # ---- write ---------------------------------------------------------------------------
     cols = ["z", "n", "s", "m", "st", "hl", "ht", "jp", "ab", "dk", "be", "me", "mu", "qa", "qb", "qe", "sn", "sp", "dis"]
