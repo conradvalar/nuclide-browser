@@ -166,12 +166,29 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 svg text { font-family: var(--mono); }
 .nz .stable rect { transition: fill .15s; cursor: pointer; }
 .nz .stable rect:hover { fill: var(--teal); }
+.nz { cursor: crosshair; }
+.nz .lens-mark { pointer-events: none; }
 .nz .sel { animation: bob 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes bob { 50% { transform: translateY(-2px) scale(1.08); } }
 .clickable { cursor: pointer; }
 .clickable:hover rect.cell { stroke-width: 2.4; }
 .chart-legend { display: flex; gap: 18px; justify-content: center; font-size: 12px; color: var(--muted); margin-top: 8px; flex-wrap: wrap; }
 .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+/* ---------- N-Z magnifier ---------- */
+.loupe { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.loupe[hidden] { display: none; }
+.loupe svg { flex: none; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, rgba(24, 18, 44, 0.97), rgba(5, 4, 10, 0.98));
+  border: 2px solid rgba(180, 77, 255, 0.8);
+  box-shadow: 0 0 22px rgba(180, 77, 255, 0.45), inset 0 0 28px rgba(180, 77, 255, 0.2), 0 12px 32px rgba(0, 0, 0, 0.65); }
+.loupe svg text { font-family: var(--sans); }
+.loupe-cap { text-align: center; font-size: 13px; line-height: 1.5; color: var(--muted); white-space: nowrap;
+  background: rgba(5, 4, 10, 0.9); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 14px; }
+.loupe-cap b { font-size: 18px; color: #fff; margin-right: 8px; }
+.loupe-cap .tag { margin-left: 8px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.loupe-cap .tag.o { color: var(--orange); }
+.loupe-cap .tag.t { color: var(--teal); }
 
 /* ---------- decay table (modes as columns) ---------- */
 .table-wrap { overflow-x: auto; }

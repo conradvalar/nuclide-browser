@@ -38,7 +38,8 @@
   }
   // N-Z chart counts as "stable" anything found in nature: truly stable nuclides plus radioactive ones with a
   // natural abundance (double-beta emitters, K-40, Rb-87, Bi-209, Th-232, U-235, U-238, chain members U-234 ...)
-  const STABLE = [...NUC.values()].filter(o => o.st || o.ab != null);
+  const isNat = o => !!(o.st || o.ab != null);
+  const STABLE = [...NUC.values()].filter(isNat);
   const NAT_N = Math.max(...STABLE.map(o => o.n)), NAT_Z = Math.max(...STABLE.map(o => o.z));
   const POOL = D.pool.filter(k => NUC.has(k));
 
@@ -215,7 +216,7 @@
     const W = ml + nMax * s + mr, H = mt + zMax * s + mb;
     const X = n => ml + n * s, Y = z => H - mb - z * s;
     const out = [];
-    out.push(`<svg class="nz" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chart of stable nuclides, N versus Z, with ${esc(name(o))} highlighted">
+    out.push(`<svg class="nz" viewBox="0 0 ${W} ${H}" data-geo="${ml},${mb},${s},${H},${nMax},${zMax}" role="img" aria-label="Chart of stable nuclides, N versus Z, with ${esc(name(o))} highlighted">
       <defs>
         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
         <filter id="glow2" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -240,13 +241,13 @@
     for (const t of STABLE) {
       const same = t.z === o.z;
       out.push(`<rect data-key="${t.key}" x="${X(t.n) + pad}" y="${Y(t.z + 1) + pad}" width="${q}" height="${q}" rx="1.2"
-        fill="${same ? '#14f1d9' : '#b44dff'}" fill-opacity="${same ? 0.95 : 0.7}"><title>${esc(name(t))} · ${t.st ? 'stable' : `naturally occurring, t½ ${plain(fmtHL(t))}`}${t.ab != null ? ` · ${plain(fmtPct(t.ab))}` : ''}</title></rect>`);
+        fill="${same ? '#14f1d9' : '#b44dff'}" fill-opacity="${same ? 0.95 : 0.7}"/>`);
     }
     out.push('</g>');
     // fission partner
     if (partner) {
       const cx = X(partner.n + 0.5), cy = Y(partner.z + 0.5), b = s * 1.6;
-      out.push(`<g class="clickable" data-key="${partner.key}"><rect x="${cx - b / 2}" y="${cy - b / 2}" width="${b}" height="${b}" rx="2" fill="rgba(20,241,217,.15)" stroke="#14f1d9" stroke-width="1.6" filter="url(#glow2)"><title>U-235 fission partner ${esc(name(partner))}</title></rect>
+      out.push(`<g class="clickable" data-key="${partner.key}"><rect x="${cx - b / 2}" y="${cy - b / 2}" width="${b}" height="${b}" rx="2" fill="rgba(20,241,217,.15)" stroke="#14f1d9" stroke-width="1.6" filter="url(#glow2)"/>
         <text x="${cx}" y="${cy + b + 12}" text-anchor="middle" font-size="13" font-weight="700" fill="#14f1d9" font-family="var(--sans)">${svg(label(partner))}</text></g>`);
     }
     // selected nuclide
@@ -261,14 +262,105 @@
       <line x1="${cx + dx * b * 0.7}" y1="${cy - b * 0.7}" x2="${cx + dx * 26}" y2="${cy - 26}" stroke="#ff8c1a" stroke-width="1.2"/>
       <text x="${cx + dx * 30}" y="${cy - 30}" text-anchor="${left ? 'end' : 'start'}" font-size="22" font-weight="800" fill="#fff" font-family="var(--sans)"
         style="paint-order:stroke" stroke="#05040a" stroke-width="5">${svg(label(o))}</text>`);
+    // magnifier footprint: ring + hovered cell, moved by the loupe code
+    out.push(`<g class="lens-mark" visibility="hidden"><circle r="${(LENS_R + 0.85) * s}" fill="rgba(255,255,255,.04)" stroke="#ece9f7" stroke-opacity=".7" stroke-width="1"/>
+      <rect width="${s}" height="${s}" fill="none" stroke="#fff" stroke-width="1.2"/></g>`);
     out.push('</svg>');
     out.push(`<div class="chart-legend"><span><i style="background:#b44dff;box-shadow:0 0 6px #b44dff"></i>stable &amp; naturally occurring (${STABLE.length})</span>
       <span><i style="background:#14f1d9;box-shadow:0 0 6px #14f1d9"></i>natural isotopes of ${esc(ELEMENTS[o.z] || o.s)}</span>
       <span><i style="background:#ff8c1a;box-shadow:0 0 6px #ff8c1a"></i>${esc(name(o))}</span>
       ${partner ? '<span><i style="border:1.5px solid #14f1d9"></i>fission partner</span>' : ''}
-      <span style="color:#6f6990">ticks at magic numbers</span></div>`);
+      <span style="color:#6f6990">ticks at magic numbers · hover to magnify</span></div>`);
     return out.join('');
   }
+
+  // ---------------------------------------------------------------- N-Z magnifier
+  // A round lens beside the cursor showing the nuclide under it and every cell within LENS_R isotopes,
+  // labelled "Symbol-A". Colours follow the chart: purple = stable & natural, teal = natural isotopes of the
+  // current element, orange = current nuclide. Known radioactive nuclides are outlined only.
+  const LENS_R = 3, LENS_C = 38;                              // radius in cells, cell size in px
+  const LENS_RAD = (LENS_R + 0.85) * LENS_C, LENS_D = Math.round(2 * LENS_RAD);
+  const loupe = document.createElement('div');
+  loupe.className = 'loupe';
+  loupe.hidden = true;
+  document.body.appendChild(loupe);
+  let lensKey = null;                                         // "z-n" under the cursor
+  const hideLoupe = () => { loupe.hidden = true; lensKey = null; };
+
+  function loupeHTML(n, z, o, partner) {
+    const c = LENS_C, h = LENS_D / 2, q = c * 0.86;
+    const out = [`<svg width="${LENS_D}" height="${LENS_D}" viewBox="0 0 ${LENS_D} ${LENS_D}" style="width:${LENS_D}px;height:${LENS_D}px">
+      <defs><clipPath id="lensClip"><circle cx="${h}" cy="${h}" r="${LENS_RAD - 1}"/></clipPath>
+        <filter id="lglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <g clip-path="url(#lensClip)" text-anchor="middle" font-weight="700">`];
+    for (let dz = LENS_R; dz >= -LENS_R; dz--) {
+      for (let dn = -LENS_R; dn <= LENS_R; dn++) {
+        if (dn * dn + dz * dz > (LENS_R + 0.5) ** 2) continue;
+        const x = h + dn * c - q / 2, y = h - dz * c - q / 2;
+        const t = (z + dz >= 0 && n + dn >= 0) ? NUC.get(`${z + dz}-${n + dn}`) : null;
+        if (!t) {
+          out.push(`<rect x="${x}" y="${y}" width="${q}" height="${q}" rx="3" fill="none" stroke="rgba(255,255,255,.06)" stroke-dasharray="2 3"/>`);
+          continue;
+        }
+        let fill = null, op = 1, ink = '#8f89ad';
+        if (t.key === o.key) { fill = '#ff8c1a'; ink = '#05040a'; }
+        else if (isNat(t) && t.z === o.z) { fill = '#14f1d9'; op = 0.95; ink = '#05040a'; }
+        else if (isNat(t)) { fill = '#b44dff'; op = 0.7; ink = '#fff'; }
+        const stroke = partner && t.key === partner.key ? ' stroke="#14f1d9" stroke-width="2"' : fill ? '' : ' stroke="#4d4766" stroke-width="1"';
+        out.push(`<rect x="${x}" y="${y}" width="${q}" height="${q}" rx="3" fill="${fill || 'rgba(255,255,255,.03)'}" fill-opacity="${op}"${stroke}${fill ? ' filter="url(#lglow)"' : ''}/>`);
+        const txt = `${t.s}-${t.a}`;
+        out.push(`<text x="${x + q / 2}" y="${y + q / 2 + 4}" font-size="11" fill="${ink}"${txt.length > 5 ? ` textLength="${q - 3}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(txt)}</text>`);
+      }
+    }
+    // cell under the cursor
+    out.push(`</g><rect x="${h - q / 2 - 3}" y="${h - q / 2 - 3}" width="${q + 6}" height="${q + 6}" rx="5" fill="none" stroke="#fff" stroke-width="2"/></svg>`);
+    // caption
+    const t = NUC.get(`${z}-${n}`);
+    let cap;
+    if (t) {
+      const tag = t.key === o.key ? '<span class="tag o">this nuclide</span>' : partner && t.key === partner.key ? '<span class="tag t">fission partner</span>' : '';
+      const st = t.st ? 'stable' : `t½ ${fmtHL(t)}`;
+      cap = `<div><b>${esc(t.s)}-${t.a}</b>${esc(ELEMENTS[t.z] || '')}${tag}</div>
+        <div>Z ${z} · N ${n} · ${st}${t.ab != null ? ` · ${fmtPct(t.ab)}` : ''}</div>`;
+    } else {
+      cap = `<div><b>${esc(ELEMENTS[z] ? `${ELEMENTS[z]}` : '—')}</b></div><div>Z ${z} · N ${n} · no known nuclide</div>`;
+    }
+    return out.join('') + `<div class="loupe-cap">${cap}</div>`;
+  }
+
+  function initLoupe(svgEl, o, partner) {
+    if (!svgEl) return;
+    const [ml, mb, s, H, nMax, zMax] = svgEl.dataset.geo.split(',').map(Number);
+    const mark = svgEl.querySelector('.lens-mark'), ring = mark.querySelector('circle'), cell = mark.querySelector('rect');
+    svgEl.addEventListener('mousemove', e => {
+      const ctm = svgEl.getScreenCTM();
+      if (!ctm) return;
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+      const n = Math.floor((p.x - ml) / s), z = Math.floor((H - mb - p.y) / s);
+      if (n < 0 || z < 0 || n > nMax || z > zMax) { hideLoupe(); mark.setAttribute('visibility', 'hidden'); return; }
+      const key = `${z}-${n}`;
+      if (key !== lensKey) {
+        lensKey = key;
+        loupe.innerHTML = loupeHTML(n, z, o, partner);
+        ring.setAttribute('cx', ml + (n + 0.5) * s); ring.setAttribute('cy', H - mb - (z + 0.5) * s);
+        cell.setAttribute('x', ml + n * s); cell.setAttribute('y', H - mb - (z + 1) * s);
+        mark.setAttribute('visibility', 'visible');
+      }
+      loupe.hidden = false;
+      // beside the cursor, clear of the ring; flip left / clamp at the window edges
+      const gap = (LENS_R + 0.85) * s * ctm.a + 14, w = loupe.offsetWidth, ht = loupe.offsetHeight;
+      let x = e.clientX + gap;
+      if (x + w > innerWidth - 8) x = e.clientX - gap - w;
+      const y = Math.min(Math.max(8, e.clientY - LENS_D / 2), innerHeight - ht - 8);
+      loupe.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    });
+    svgEl.addEventListener('mouseleave', () => { hideLoupe(); mark.setAttribute('visibility', 'hidden'); });
+    // click any known nuclide in the chart, not just the stable squares
+    svgEl.addEventListener('click', e => {
+      if (!e.target.closest('[data-key]') && lensKey && NUC.has(lensKey)) show(lensKey);
+    });
+  }
+  addEventListener('scroll', hideLoupe, { passive: true });
 
   // Daughter chart: small Z/N grid, +N to the right, +Z up. Default span is N-2..N+1 and Z-2..Z+1;
   // it grows only when a decay needs more (2β⁻ reaches Z+2, 2EC/2β⁺ reach N+2).
@@ -442,7 +534,9 @@
       cards.push(card('', hasFP ? 9 : 12, `Stable isotopes of ${esc(ELEMENTS[o.z])}`, isotopesHTML(o)));
     }
     if (hasFP) cards.push(card('', 3, 'U-235 fission partner', fissionHTML(o, fi)));
+    hideLoupe();
     grid.innerHTML = cards.join('');
+    initLoupe(grid.querySelector('svg.nz'), o, partner);
     document.title = `${name(o)} · Isotope of the Day`;
     window.scrollTo({ top: 0 });
   }
