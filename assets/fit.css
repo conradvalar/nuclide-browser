@@ -1,0 +1,97 @@
+/* Full-screen, no-scroll layout used by homepage-fullscreen.html and wallpaper.html.
+   assets/fit.js lays the page out on a design canvas at least 1600 px wide and 1000 px tall, matching the
+   screen's aspect ratio, then scales the whole canvas to the window. Everything below is in canvas pixels.
+
+   Grid (4 columns x 2 rows; outer columns 330 px):
+     nuclide | N-Z chart          | daughters | properties
+     nuclide | decay table (2 columns wide)   | fission partner
+   Stable nuclides: the chart spans columns 2-3 and the isotopes card takes the decay table's place.
+   No fission partner: the bottom card stretches into column 4. */
+
+html, body.fit { height: 100%; overflow: hidden; }
+body.fit { background-attachment: scroll; }
+
+body.fit main {
+  position: absolute; left: 0; top: 0;
+  transform-origin: 0 0;
+  max-width: none; min-height: 0; margin: 0;
+  padding: 16px 22px 10px;
+  display: flex; flex-direction: column; justify-content: flex-start; gap: 14px;
+}
+body.fit header { flex: none; align-items: center; }
+body.fit .brand h1 { font-size: 30px; }
+body.fit footer { flex: none; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+body.fit #grid {
+  flex: 1 1 0; min-height: 0;
+  grid-template-columns: 330px minmax(0, 1fr) minmax(0, 1fr) 330px;
+  grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-auto-flow: row;
+  gap: 14px;
+}
+body.fit #grid > .card {
+  grid-column: auto; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+  padding: 14px 16px 14px;
+}
+body.fit .card h2 { margin-bottom: 10px; flex: none; }
+
+/* placement */
+body.fit #grid > .card.nuc       { grid-column: 1; grid-row: 1 / 3; }
+body.fit #grid > .card.chart     { grid-column: 2; grid-row: 1; }
+body.fit #grid > .card.daughters { grid-column: 3; grid-row: 1; }
+body.fit #grid > .card.props     { grid-column: 4; grid-row: 1; }
+body.fit #grid > .card.table,
+body.fit #grid > .card.isotopes  { grid-column: 2 / 4; grid-row: 2; }
+body.fit #grid > .card.fission   { grid-column: 4; grid-row: 2; }
+body.fit #grid.is-stable > .card.chart { grid-column: 2 / 4; }
+body.fit #grid.no-fp > .card.table,
+body.fit #grid.no-fp > .card.isotopes  { grid-column: 2 / 5; }
+
+/* nuclide card: tile on top, tags share the rest of the column in 4 equal rows */
+body.fit .card.nuc .tile { max-width: none; }
+body.fit .ntags { margin-top: 14px; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 10px; }
+body.fit .ntag .k { font-size: 12px; }
+body.fit .ntag .v { font-size: 17px; }
+body.fit .ntag.big .k { font-size: 13px; }
+body.fit .ntag.big .v { font-size: 26px; }
+
+/* charts shrink to the space left in their card (the SVG keeps its aspect ratio and centres) */
+body.fit .card.chart svg.nz,
+body.fit .card.daughters svg { flex: 1 1 0; min-height: 0; height: 0; width: 100%; max-height: none; }
+body.fit .chart-legend { flex: none; margin-top: 6px; gap: 4px 14px; font-size: 11px; }
+
+/* properties: tighter rows */
+body.fit dl.props { gap: 5px 12px; font-size: 13px; }
+
+/* decay table */
+body.fit .card.table .table-wrap { overflow: hidden; flex: none; }
+body.fit table.decay { font-size: 13px; }
+body.fit table.decay th, body.fit table.decay td { padding-top: 4px; padding-bottom: 4px; }
+body.fit table.decay thead td { padding-bottom: 6px; }
+/* sub-notes (mean energy, level fed, "per decay") sit on the same line as their value */
+body.fit table.decay td .sub { display: inline; margin: 0 0 0 8px; }
+body.fit table.decay .stack > div + div { margin-top: 3px; }
+body.fit table.decay .mode { font-size: 18px; }
+body.fit .gline { margin-top: 6px; padding: 5px 12px; font-size: 12px; }
+body.fit .card.table .note { display: none; }   /* explanatory footnote: no room */
+
+/* isotopes of a stable element: bigger tiles, centred below the title */
+body.fit .card.isotopes .isos { margin-top: auto; gap: 18px; }
+body.fit .card.isotopes .note { margin-bottom: auto; font-size: 14px; }
+body.fit .iso { width: 150px; padding: 16px 12px; }
+body.fit .iso .s { font-size: 34px; }
+body.fit .iso .s sup { font-size: 17px; }
+body.fit .iso .p { font-size: 15px; }
+
+/* fission partner: compact (reaction line, smaller tile, partner table) */
+body.fit .fp-intro { margin-bottom: 8px; }
+body.fit .fp-why { display: none; }
+body.fit .mini { width: 42%; max-width: 132px; margin-bottom: 6px; }
+body.fit .mini .notation .X { font-size: 40px; }
+body.fit table.alts { font-size: 12px; }
+body.fit table.alts td { padding: 2px 6px; }
+body.fit table.alts th { padding: 2px 6px; }
+
+/* wallpaper: nothing to type into, and no keyboard hints */
+body.fit.wallpaper header { justify-content: space-between; }

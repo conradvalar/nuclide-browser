@@ -548,7 +548,7 @@
         <text x="${l.x}" y="${l.y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#ffb15e" font-family="var(--sans)">${svg(l.t)}</text>`);
     }
     offGrid.forEach(({ md, mi }, i) => {
-      const what = mi.sf ? 'spontaneous fission → two fragments + neutrons' : 'cluster emission (off grid)';
+      const what = mi.sf ? 'spontaneous fission' : 'cluster emission';
       out.push(`<text x="${ml - 34}" y="${gridB + mb + 14 + i * 24}" font-size="12" fill="#ffb15e" font-family="var(--sans)">⟿ ${svg(mi.l)} ${svg(fmtPct(md.br))}  <tspan fill="#8f89ad">${what}</tspan></text>`);
     });
     out.push('</svg>');
@@ -622,8 +622,8 @@
       </div>` : '<div class="note">No partner nuclide in the data set.</div>';
     const alts = fi.alts.map(a => `<tr data-key="${a.p.key}" class="${a === b ? 'best' : ''}">
         <td>${a.nu}</td><td>${label(a.p)}</td><td>${a.yi ? fmtPct(a.yi * 100) : '—'}</td></tr>`).join('');
-    return `<p class="fp-intro"><b>n + <sup>235</sup>U → ${label(o)} + ${p ? label(p) : '?'} + ${b ? b.nu : 'ν'}n</b><br>
-      Z<sub>1</sub>+Z<sub>2</sub> = 92 and A<sub>1</sub>+A<sub>2</sub> = 236 − ν. Most likely partner = independent yield × P(ν):</p>
+    return `<p class="fp-intro"><b>n + <sup>235</sup>U → ${label(o)} + ${p ? label(p) : '?'} + ${b ? b.nu : 'ν'}n</b><span class="fp-why"><br>
+      Z<sub>1</sub>+Z<sub>2</sub> = 92 and A<sub>1</sub>+A<sub>2</sub> = 236 − ν. Most likely partner = independent yield × P(ν):</span></p>
       ${mini}
       <table class="alts"><thead><tr><th class="nu">ν</th><th>Partner</th><th>Ind. yield</th></tr></thead><tbody>${alts}</tbody></table>`;
   }
@@ -639,17 +639,19 @@
     const cards = [];
     cards.push(card('nuc', 3, 'Nuclide', tileHTML(o) + tagsHTML(o, fi)));
     CHAIN = !o.st && o.ab != null ? decayChain(o) : null;
-    cards.push(card('clear', 6, 'N vs Z · stable &amp; natural nuclides', chartSVG(o, partner)));
-    cards.push(card('', 3, 'Properties', propsHTML(o, fi)));
+    cards.push(card('clear chart', 6, 'N vs Z · stable &amp; natural nuclides', chartSVG(o, partner)));
+    cards.push(card('props', 3, 'Properties', propsHTML(o, fi)));
     if (!o.st) {
       cards.push(card('daughters', 4, 'Decay daughters', daughterSVG(o, det)));
-      cards.push(card('', hasFP ? 5 : 8, 'Decay data', decayTableHTML(o, det), 'parent → daughter'));
+      cards.push(card('table', hasFP ? 5 : 8, 'Decay data', decayTableHTML(o, det), 'parent → daughter'));
     } else {
-      cards.push(card('', hasFP ? 9 : 12, `Stable isotopes of ${esc(ELEMENTS[o.z])}`, isotopesHTML(o)));
+      cards.push(card('isotopes', hasFP ? 9 : 12, `Stable isotopes of ${esc(ELEMENTS[o.z])}`, isotopesHTML(o)));
     }
-    if (hasFP) cards.push(card('', 3, 'U-235 fission partner', fissionHTML(o, fi)));
+    if (hasFP) cards.push(card('fission', 3, 'U-235 fission partner', fissionHTML(o, fi)));
     hideLoupe();
     grid.innerHTML = cards.join('');
+    // layout hints for the full-screen pages (fit.css): radioactive or stable, with or without a fission partner
+    grid.className = `${o.st ? 'is-stable' : 'is-radio'} ${hasFP ? 'has-fp' : 'no-fp'}`;
     initLoupe(grid.querySelector('svg.nz'), o, partner);
     document.title = `${name(o)} · Isotope of the Day`;
     window.scrollTo({ top: 0 });
